@@ -1,0 +1,6 @@
+{
+  "name": "VkHash — Local Linux C++ & Vulkan Bitcoin Miner",
+  "description": "100% local-only Linux C++20 and Vulkan compute SHA-256d Bitcoin miner source bundle, interactive CLI workbench, and multi-threaded hashrate monitor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
