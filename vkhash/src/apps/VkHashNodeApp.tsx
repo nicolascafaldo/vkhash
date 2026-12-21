@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Cpu, RefreshCw, Server, Wallet } from 'lucide-react';
+import { Cpu, RefreshCw, Server, Wallet } from 'lucide-react';
 import { BitaxeFleetView } from '../components/BitaxeFleetView';
 import { SimpleNodeView } from '../components/SimpleNodeView';
 import { SimpleWalletView } from '../components/SimpleWalletView';
@@ -73,11 +73,7 @@ function parseStoredVault(raw: unknown): EncryptedSeedVault | null {
   return null;
 }
 
-interface VkHashNodeAppProps {
-  onOpenCadWorkspace: () => void;
-}
-
-export default function VkHashNodeApp({ onOpenCadWorkspace }: VkHashNodeAppProps) {
+export default function VkHashNodeApp() {
   const [section, setSection] = useState<AppSection>('wallet');
 
   const [wallets, setWallets] = useState<LocalBitcoinWallet[]>(() => {
@@ -409,15 +405,6 @@ export default function VkHashNodeApp({ onOpenCadWorkspace }: VkHashNodeAppProps
               <span className="capitalize">{nodeConfig.network}</span>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenCadWorkspace}
-            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-200 transition-colors cursor-pointer"
-          >
-            <span>Open Hardware CAD</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </button>
         </div>
       </aside>
 
@@ -457,14 +444,6 @@ export default function VkHashNodeApp({ onOpenCadWorkspace }: VkHashNodeAppProps
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={onOpenCadWorkspace}
-            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>CAD</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </button>
         </div>
 
         <main className="flex-1 p-5 lg:p-8 overflow-y-auto">

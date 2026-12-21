@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Box, Layers } from 'lucide-react';
+import { Box, Layers } from 'lucide-react';
 import { BitaxeRackCadView } from '../components/BitaxeRackCadView';
 import { PrintableRackCadView } from '../components/PrintableRackCadView';
 
@@ -28,11 +28,7 @@ const CAD_MODELS: Array<{
   },
 ];
 
-interface CadStudioAppProps {
-  onOpenWalletApp: () => void;
-}
-
-export default function CadStudioApp({ onOpenWalletApp }: CadStudioAppProps) {
+export default function CadStudioApp() {
   const [activeModel, setActiveModel] = useState<CadModelId>('printable-rack');
   const currentModel = CAD_MODELS.find((m) => m.id === activeModel) ?? CAD_MODELS[0];
 
@@ -78,15 +74,6 @@ export default function CadStudioApp({ onOpenWalletApp }: CadStudioAppProps) {
               250 × 220 × 270 mm · PCTG
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenWalletApp}
-            className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors cursor-pointer"
-          >
-            <span>Open VkHash Wallet App</span>
-            <ArrowUpRight className="w-3 h-3" />
-          </button>
         </div>
       </aside>
 
@@ -98,15 +85,6 @@ export default function CadStudioApp({ onOpenWalletApp }: CadStudioAppProps) {
             <span className="text-zinc-600" aria-hidden="true">/</span>
             <h1 className="font-semibold text-zinc-100 truncate">{currentModel.breadcrumb}</h1>
           </div>
-
-          <button
-            type="button"
-            onClick={onOpenWalletApp}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-zinc-800 bg-[#11141B] text-zinc-300 hover:text-white hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>VkHash App</span>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </button>
         </header>
 
         {/* Mobile Model Selector */}
