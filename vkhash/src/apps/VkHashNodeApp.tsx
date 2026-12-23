@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Cpu, RefreshCw, Server, Wallet } from 'lucide-react';
-import { BitaxeFleetView } from '../components/BitaxeFleetView';
-import { SimpleNodeView } from '../components/SimpleNodeView';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calculator, Cpu, RefreshCw, Server, Wallet } from 'lucide-react';
 import { SimpleWalletView } from '../components/SimpleWalletView';
+
+const SimpleNodeView = lazy(() =>
+  import('../components/SimpleNodeView').then((m) => ({ default: m.SimpleNodeView })),
+);
+const BitaxeFleetView = lazy(() =>
+  import('../components/BitaxeFleetView').then((m) => ({ default: m.BitaxeFleetView })),
+);
+const MiningCalculatorView = lazy(() =>
+  import('../components/MiningCalculatorView').then((m) => ({ default: m.MiningCalculatorView })),
+);
 import {
   createDefaultSixBitaxeFleet,
   DEFAULT_NODE_RPC_CONFIG,
@@ -24,12 +32,18 @@ import {
   type LocalBitcoinWallet,
 } from '../engine/bitcoinWallet';
 
-type AppSection = 'wallet' | 'node' | 'miners';
+import {
+  DEFAULT_MINING_CALC_INPUTS,
+  type MiningCalcInputs,
+} from '../engine/miningCalculator';
+
+type AppSection = 'wallet' | 'node' | 'miners' | 'calculator';
 
 const WALLETS_STORAGE_KEY = 'vkhash_local_wallets_v1';
 const ACTIVE_WALLET_STORAGE_KEY = 'vkhash_active_payout_wallet_v1';
 const NODE_CONFIG_STORAGE_KEY = 'vkhash_node_rpc_config_v1';
 const BITAXE_FLEET_STORAGE_KEY = 'vkhash_bitaxe_fleet_v1';
+const CALC_INPUTS_STORAGE_KEY = 'vkhash_mining_calc_inputs_v1';
 
 const EMPTY_NODE_SNAPSHOT: NodeSnapshot = {
   connected: false,
@@ -52,6 +66,7 @@ const APP_NAV: Array<{
   { id: 'wallet', label: 'Wallet', breadcrumb: 'Bitcoin Wallet', icon: Wallet },
   { id: 'node', label: 'Node', breadcrumb: 'Bitcoin Core Node & Stratum', icon: Server },
   { id: 'miners', label: 'Bitaxe Miners', breadcrumb: 'Bitaxe LAN Fleet', icon: Cpu },
+  { id: 'calculator', label: 'Odds & Costs', breadcrumb: 'Solo Odds & Power Breakdown', icon: Calculator },
 ];
 
 function parseStoredVault(raw: unknown): EncryptedSeedVault | null {
@@ -192,10 +207,28 @@ export default function VkHashNodeApp() {
     return createDefaultSixBitaxeFleet();
   });
 
+  const [calcInputs, setCalcInputs] = useState<MiningCalcInputs>(() => {
+    try {
+      const saved = localStorage.getItem(CALC_INPUTS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<MiningCalcInputs>;
+        return {
+          ...DEFAULT_MINING_CALC_INPUTS,
+          ...parsed,
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return DEFAULT_MINING_CALC_INPUTS;
+  });
+
   const [nodeSnapshot, setNodeSnapshot] = useState<NodeSnapshot>(EMPTY_NODE_SNAPSHOT);
   const [syncingNode, setSyncingNode] = useState<boolean>(false);
+  const mountedRef = useRef<boolean>(false);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     try {
       const safeRecords = wallets.map((w) => ({
         id: w.id,
@@ -217,6 +250,7 @@ export default function VkHashNodeApp() {
   }, [wallets]);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     try {
       if (activeWalletId) {
         localStorage.setItem(ACTIVE_WALLET_STORAGE_KEY, activeWalletId);
@@ -229,6 +263,7 @@ export default function VkHashNodeApp() {
   }, [activeWalletId]);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     try {
       const safeConfig = {
         protocol: nodeConfig.protocol,
@@ -247,6 +282,7 @@ export default function VkHashNodeApp() {
   }, [nodeConfig]);
 
   useEffect(() => {
+    if (!mountedRef.current) return;
     try {
       const compact = bitaxeDevices.map((d) => ({
         id: d.id,
@@ -259,6 +295,19 @@ export default function VkHashNodeApp() {
       // Ignore storage errors
     }
   }, [bitaxeDevices]);
+
+  useEffect(() => {
+    if (!mountedRef.current) return;
+    try {
+      localStorage.setItem(CALC_INPUTS_STORAGE_KEY, JSON.stringify(calcInputs));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [calcInputs]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+  }, []);
 
   const activeWallet = useMemo(
     () => wallets.find((w) => w.id === activeWalletId) ?? wallets[0] ?? null,
@@ -465,26 +514,43 @@ export default function VkHashNodeApp() {
             />
           )}
 
-          {section === 'node' && (
-            <SimpleNodeView
-              config={nodeConfig}
-              snapshot={nodeSnapshot}
-              syncing={syncingNode}
-              payoutAddress={activeWallet?.bech32Address ?? null}
-              onChangeConfig={setNodeConfig}
-              onSyncNow={() => void handleSyncNode()}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="max-w-5xl mx-auto py-12 text-xs text-slate-500 font-mono">
+                Loading view...
+              </div>
+            }
+          >
+            {section === 'node' && (
+              <SimpleNodeView
+                config={nodeConfig}
+                snapshot={nodeSnapshot}
+                syncing={syncingNode}
+                payoutAddress={activeWallet?.bech32Address ?? null}
+                onChangeConfig={setNodeConfig}
+                onSyncNow={() => void handleSyncNode()}
+              />
+            )}
 
-          {section === 'miners' && (
-            <BitaxeFleetView
-              devices={bitaxeDevices}
-              nodeConfig={nodeConfig}
-              payoutAddress={activeWallet?.bech32Address ?? null}
-              onChangeDevices={setBitaxeDevices}
-              onOpenWallet={() => setSection('wallet')}
-            />
-          )}
+            {section === 'miners' && (
+              <BitaxeFleetView
+                devices={bitaxeDevices}
+                nodeConfig={nodeConfig}
+                payoutAddress={activeWallet?.bech32Address ?? null}
+                onChangeDevices={setBitaxeDevices}
+                onOpenWallet={() => setSection('wallet')}
+              />
+            )}
+
+            {section === 'calculator' && (
+              <MiningCalculatorView
+                inputs={calcInputs}
+                onChangeInputs={setCalcInputs}
+                devices={bitaxeDevices}
+                nodeSnapshot={nodeSnapshot}
+              />
+            )}
+          </Suspense>
         </main>
       </div>
     </div>

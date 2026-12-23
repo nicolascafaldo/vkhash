@@ -27,7 +27,7 @@ import {
   type LocalBitcoinWallet,
 } from '../engine/bitcoinWallet';
 import { encodeQrMatrix } from '../utils/qrCode';
-import { triggerFileDownload } from '../utils/tarBuilder';
+import { triggerFileDownload } from '../utils/downloadFile';
 
 interface SimpleWalletViewProps {
   wallets: LocalBitcoinWallet[];

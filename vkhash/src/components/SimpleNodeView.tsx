@@ -5,12 +5,13 @@ import {
   formatBytesCompact,
   formatHashrateHps,
   generateBitcoinConf,
-  generateMiniPcStratumCompose,
+  generateNativeLinuxSetupScript,
+  generateNativeServicesBundle,
   type NodeRpcConfig,
   type NodeSnapshot,
 } from '../engine/bitcoinNodeRpc';
 import type { BitcoinNetwork } from '../engine/bitcoinWallet';
-import { triggerFileDownload } from '../utils/tarBuilder';
+import { triggerFileDownload } from '../utils/downloadFile';
 
 interface SimpleNodeViewProps {
   config: NodeRpcConfig;
@@ -37,20 +38,37 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
   onChangeConfig,
   onSyncNow,
 }) => {
-  const [configTab, setConfigTab] = useState<'compose' | 'bitcoin-conf'>('compose');
+  const [configTab, setConfigTab] = useState<'install-sh' | 'bitcoin-conf' | 'services'>('install-sh');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [rpcInput, setRpcInput] = useState<string>('getblockchaininfo');
   const [rpcOutput, setRpcOutput] = useState<string>('');
   const [rpcRunning, setRpcRunning] = useState<boolean>(false);
 
-  const composeYaml = useMemo(
-    () => generateMiniPcStratumCompose(config, payoutAddress),
+  const installScript = useMemo(
+    () => generateNativeLinuxSetupScript(config, payoutAddress),
     [config, payoutAddress],
   );
   const bitcoinConf = useMemo(
     () => generateBitcoinConf(config, payoutAddress),
     [config, payoutAddress],
   );
+  const servicesBundle = useMemo(
+    () => generateNativeServicesBundle(config),
+    [config],
+  );
+
+  const activeConfigText =
+    configTab === 'install-sh'
+      ? installScript
+      : configTab === 'bitcoin-conf'
+        ? bitcoinConf
+        : servicesBundle;
+  const activeConfigFilename =
+    configTab === 'install-sh'
+      ? 'install-m910q.sh'
+      : configTab === 'bitcoin-conf'
+        ? 'bitcoin.conf'
+        : 'vkhash-systemd-nginx.conf';
 
   const copyText = async (key: string, text: string) => {
     try {
@@ -165,10 +183,20 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
           <div className="p-5">
             <div className="text-xs text-slate-400">Disk Footprint</div>
             <div className="text-xl font-semibold font-mono tabular-nums text-slate-100 mt-1">
-              {bc ? formatBytesCompact(bc.size_on_disk) : `≤ ${(config.prunedMb / 1000).toFixed(0)} GB`}
+              {bc
+                ? formatBytesCompact(bc.size_on_disk)
+                : config.prunedMb === 0
+                  ? '~700+ GB'
+                  : `≤ ${(config.prunedMb / 1000).toFixed(0)} GB`}
             </div>
             <div className="text-[11px] text-slate-500 font-mono mt-1">
-              {bc ? (bc.pruned ? 'Pruned node' : 'Full archival') : `Prune target ${config.prunedMb} MB`}
+              {bc
+                ? bc.pruned
+                  ? 'Pruned node'
+                  : 'Full archival'
+                : config.prunedMb === 0
+                  ? 'Full unpruned chain'
+                  : `Prune target ${config.prunedMb} MB`}
             </div>
           </div>
         </div>
@@ -255,15 +283,19 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
 
           <div>
             <label htmlFor="prune-mb" className="block text-slate-400 mb-1.5">
-              Prune Limit (MB)
+              Prune Limit (MB · 0 = Full Chain)
             </label>
             <input
               id="prune-mb"
               type="number"
-              min={550}
+              min={0}
               step={500}
               value={config.prunedMb}
-              onChange={(e) => onChangeConfig({ ...config, prunedMb: Math.max(550, Number(e.target.value) || 10000) })}
+              onChange={(e) => {
+                const rawVal = Number(e.target.value);
+                const next = !Number.isFinite(rawVal) || rawVal <= 0 ? 0 : Math.max(550, rawVal);
+                onChangeConfig({ ...config, prunedMb: next });
+              }}
               className="w-full px-3 py-2 font-mono tabular-nums rounded-md bg-[#0A0D12] border border-slate-800 text-slate-100 focus:outline-none focus:border-amber-500/70"
             />
           </div>
@@ -312,41 +344,50 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
         </div>
       </section>
 
-      {/* Ready-to-Deploy Mini PC Head Config (Serves Node to Bitaxe Miners) */}
+      {/* Ready-to-Deploy Native Linux M910q Config (No Docker) */}
       <section className="rounded-lg border border-slate-800 bg-[#111620] overflow-hidden">
         <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">Serve This Node to Your Bitaxe Miners</h2>
+            <h2 className="text-sm font-semibold text-slate-100">Native Linux M910q Setup (No Docker)</h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Run pruned Bitcoin Core + Public Pool Stratum on your Mini PC so every Bitaxe on your LAN mines solo directly to your wallet.
+              Install native Bitcoin Core + ckpool-solo + VkHash directly on Linux so your Bitaxes mine solo and VkHash opens right in your compositor or over LAN.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-0.5 p-1 rounded-md bg-[#0A0D12] border border-slate-800">
               <button
                 type="button"
-                onClick={() => setConfigTab('compose')}
-                className={`px-3 py-1 text-xs rounded transition-colors cursor-pointer ${
-                  configTab === 'compose' ? 'bg-slate-800 text-slate-100 font-medium' : 'text-slate-400 hover:text-slate-200'
+                onClick={() => setConfigTab('install-sh')}
+                className={`px-3 py-1 text-xs rounded transition-colors whitespace-nowrap cursor-pointer ${
+                  configTab === 'install-sh' ? 'bg-slate-800 text-slate-100 font-medium' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                docker-compose.yml
+                install-m910q.sh
               </button>
               <button
                 type="button"
                 onClick={() => setConfigTab('bitcoin-conf')}
-                className={`px-3 py-1 text-xs rounded transition-colors cursor-pointer ${
+                className={`px-3 py-1 text-xs rounded transition-colors whitespace-nowrap cursor-pointer ${
                   configTab === 'bitcoin-conf' ? 'bg-slate-800 text-slate-100 font-medium' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 bitcoin.conf
               </button>
+              <button
+                type="button"
+                onClick={() => setConfigTab('services')}
+                className={`px-3 py-1 text-xs rounded transition-colors whitespace-nowrap cursor-pointer ${
+                  configTab === 'services' ? 'bg-slate-800 text-slate-100 font-medium' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                systemd + nginx
+              </button>
             </div>
 
             <button
               type="button"
-              onClick={() => copyText('node-cfg', configTab === 'compose' ? composeYaml : bitcoinConf)}
+              onClick={() => copyText('node-cfg', activeConfigText)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-700 bg-[#0A0D12] text-slate-200 hover:border-slate-500 whitespace-nowrap cursor-pointer"
             >
               {copiedKey === 'node-cfg' ? (
@@ -361,8 +402,8 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
               type="button"
               onClick={() =>
                 triggerFileDownload(
-                  configTab === 'compose' ? 'docker-compose.yml' : 'bitcoin.conf',
-                  configTab === 'compose' ? composeYaml : bitcoinConf,
+                  activeConfigFilename,
+                  activeConfigText,
                   'text/plain;charset=utf-8',
                 )
               }
@@ -374,8 +415,8 @@ export const SimpleNodeView: React.FC<SimpleNodeViewProps> = ({
           </div>
         </div>
 
-        <pre className="p-5 text-xs font-mono text-slate-300 bg-[#0A0D12] overflow-x-auto leading-relaxed max-h-[340px]">
-          {configTab === 'compose' ? composeYaml : bitcoinConf}
+        <pre className="p-5 text-xs font-mono text-slate-300 bg-[#0A0D12] overflow-x-auto leading-relaxed max-h-[360px]">
+          {activeConfigText}
         </pre>
       </section>
 

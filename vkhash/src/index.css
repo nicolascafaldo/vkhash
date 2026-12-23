@@ -10,6 +10,17 @@
     font-family: var(--font-sans);
     background-color: #0a0d12;
     color: #f1f5f9;
+    color-scheme: dark;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 
   code,

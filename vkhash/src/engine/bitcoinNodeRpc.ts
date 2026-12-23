@@ -367,32 +367,32 @@ export function validateBitcoinAddress(
 
 export function generateBitcoinConf(cfg: NodeRpcConfig, payoutAddress?: string | null): string {
   const netSection = cfg.network === 'testnet' ? '[test]\n' : cfg.network === 'regtest' ? '[regtest]\n' : '[main]\n';
+  const isFullNode = cfg.prunedMb === 0;
   const lines = [
-    '# VkHash Local Bitcoin Core Head Node Configuration',
-    '# Place at ~/.bitcoin/bitcoin.conf on your Linux Mini PC and restart bitcoind',
+    '# VkHash Native Linux Bitcoin Core Configuration (ThinkCentre M910q)',
+    '# Place at ~/.bitcoin/bitcoin.conf (or /etc/bitcoin/bitcoin.conf) and restart bitcoind',
     '',
     'server=1',
     'daemon=1',
-    'txindex=0',
-    `prune=${Math.max(550, Math.round(cfg.prunedMb))}`,
-    'dbcache=1024',
+    isFullNode ? 'txindex=1' : 'txindex=0',
+    ...(isFullNode ? ['# Full unpruned blockchain (requires ~700 GB+ SSD)'] : [`prune=${Math.max(550, Math.round(cfg.prunedMb))}`]),
+    'dbcache=2048',
     'maxconnections=40',
     'listen=1',
+    'zmqpubhashblock=tcp://127.0.0.1:28332',
     '',
-    '# Local LAN RPC access (replace rpcpassword with a strong generated secret or use rpcauth)',
+    '# Local RPC access (replace rpcpassword with a strong random secret or rpcauth)',
     `rpcuser=${cfg.rpcUser.trim() || 'vkhash'}`,
     `rpcpassword=${cfg.rpcPassword.trim() || 'CHANGE_ME_LOCAL_STRONG_SECRET'}`,
     '',
     netSection.trimEnd(),
     `rpcport=${cfg.port}`,
     'rpcbind=127.0.0.1',
-    'rpcbind=0.0.0.0',
     'rpcallowip=127.0.0.1',
     'rpcallowip=192.168.0.0/16',
     'rpcallowip=10.0.0.0/8',
     '',
-    '# Solo Stratum / Bitaxe block template notifications',
-    `# Point your local Public Pool or ckpool-solo bridge at 127.0.0.1:${cfg.port}`,
+    '# Native Solo Stratum (ckpool-solo) connects locally to 127.0.0.1:' + cfg.port,
     `# Active coinbase payout address: ${payoutAddress || '(create or select a wallet in VkHash)'}`,
   ];
   return lines.join('\n') + '\n';
@@ -442,63 +442,173 @@ export async function pushStratumConfigToBitaxe(
   }
 }
 
-export function generateMiniPcStratumCompose(cfg: NodeRpcConfig, payoutAddress?: string | null): string {
+export function generateNativeLinuxSetupScript(cfg: NodeRpcConfig, payoutAddress?: string | null): string {
   const user = cfg.rpcUser.trim() || 'vkhash';
   const pass = cfg.rpcPassword.trim() || 'CHANGE_ME_LOCAL_STRONG_SECRET';
-  const prune = Math.max(550, Math.round(cfg.prunedMb));
-  const netFlag =
-    cfg.network === 'testnet' ? '      - -testnet=1\n' : cfg.network === 'regtest' ? '      - -regtest=1\n' : '';
-  return `# VkHash Mini PC Head — Pruned Bitcoin Core + Local Bitaxe Solo Stratum Server
-# 1. Save as docker-compose.yml on your Linux Mini PC
-# 2. Run: docker compose up -d
-# 3. Point every Bitaxe Gamma 602 at: stratum+tcp://<MINI_PC_LAN_IP>:${cfg.stratumPort}
-#    Stratum User: ${payoutAddress || '<YOUR_BC1Q_ADDRESS>'}.bitaxe-01
+  const isFullNode = cfg.prunedMb === 0;
+  const hostIp = cfg.host.trim() || '192.168.1.50';
+  const addr = payoutAddress || '<YOUR_BC1Q_PAYOUT_ADDRESS>';
 
-services:
-  bitcoind:
-    image: lncm/bitcoind:v27.0
-    container_name: vkhash-bitcoind
-    restart: unless-stopped
-    command:
-      - -server=1
-      - -prune=${prune}
-      - -dbcache=1024
-      - -txindex=0
-${netFlag}      - -rpcuser=${user}
-      - -rpcpassword=${pass}
-      - -rpcbind=0.0.0.0
-      - -rpcallowip=0.0.0.0/0
-      - -rpcport=${cfg.port}
-      - -zmqpubhashblock=tcp://0.0.0.0:28332
-    ports:
-      - "8333:8333"
-      - "${cfg.port}:${cfg.port}"
-      - "28332:28332"
-    volumes:
-      - bitcoin_data:/data/.bitcoin
+  return `#!/usr/bin/env bash
+# VkHash Bare-Metal Linux Setup (ThinkCentre M910q — No Docker)
+# Installs native Bitcoin Core (bitcoind), native ckpool-solo Stratum server,
+# builds VkHash from Git, and serves the GUI locally + over LAN via Nginx.
+set -euo pipefail
 
-  solo-stratum:
-    image: sethforprivacy/public-pool:latest
-    container_name: vkhash-stratum
-    restart: unless-stopped
-    depends_on:
-      - bitcoind
-    environment:
-      - BITCOIN_RPC_URL=http://bitcoind
-      - BITCOIN_RPC_USER=${user}
-      - BITCOIN_RPC_PASSWORD=${pass}
-      - BITCOIN_RPC_PORT=${cfg.port}
-      - BITCOIN_RPC_TIMEOUT=10000
-      - BITCOIN_ZMQ_HOST=tcp://bitcoind:28332
-      - API_PORT=3334
-      - STRATUM_PORT=${cfg.stratumPort}
-      - NETWORK=${cfg.network}
-    ports:
-      - "${cfg.stratumPort}:${cfg.stratumPort}"
-      - "3334:3334"
+# 1. Base build tools, Node.js, and Nginx (Debian / Ubuntu)
+sudo apt update
+sudo apt install -y git build-essential autoconf automake libtool pkg-config \\
+  yasm libzmq3-dev curl nginx
 
-volumes:
-  bitcoin_data:
+# 2. Install Bitcoin Core (official x86_64 release — verify SHA256SUMS before installing)
+BTC_VER="28.1"
+cd /tmp
+curl -LO "https://bitcoincore.org/bin/bitcoin-core-\${BTC_VER}/bitcoin-\${BTC_VER}-x86_64-linux-gnu.tar.gz"
+tar -xzf "bitcoin-\${BTC_VER}-x86_64-linux-gnu.tar.gz"
+sudo install -m 0755 -o root -g root -t /usr/local/bin "bitcoin-\${BTC_VER}/bin/"*
+
+# 3. Write ~/.bitcoin/bitcoin.conf (${isFullNode ? 'Full Unpruned Node' : `Pruned ${Math.max(550, Math.round(cfg.prunedMb))} MB`})
+mkdir -p "\$HOME/.bitcoin"
+cat > "\$HOME/.bitcoin/bitcoin.conf" << 'EOF'
+server=1
+daemon=1
+${isFullNode ? 'txindex=1' : `txindex=0\nprune=${Math.max(550, Math.round(cfg.prunedMb))}`}
+dbcache=2048
+maxconnections=40
+listen=1
+zmqpubhashblock=tcp://127.0.0.1:28332
+rpcuser=${user}
+rpcpassword=${pass}
+[${cfg.network === 'testnet' ? 'test' : cfg.network === 'regtest' ? 'regtest' : 'main'}]
+rpcport=${cfg.port}
+rpcbind=127.0.0.1
+rpcallowip=127.0.0.1
+EOF
+chmod 600 "\$HOME/.bitcoin/bitcoin.conf"
+
+# 4. Build native ckpool-solo (ultra-lightweight C solo Stratum server for Bitaxes)
+cd "\$HOME"
+git clone https://bitbucket.org/ckolivas/ckpool.git ckpool-solo
+cd ckpool-solo
+./autogen.sh && ./configure --without-ckdb && make -j"$(nproc)"
+sudo make install
+
+mkdir -p "\$HOME/.ckpool"
+cat > "\$HOME/.ckpool/ckpool.conf" << 'EOF'
+{
+  "btcd": [
+    {
+      "url": "127.0.0.1:${cfg.port}",
+      "auth": "${user}",
+      "pass": "${pass}",
+      "notify": true
+    }
+  ],
+  "btcaddress": "${addr}",
+  "btcsig": "/VkHash-M910q/",
+  "blockpoll": 100,
+  "donation": 0.0,
+  "nonce1length": 4,
+  "nonce2length": 8,
+  "update_interval": 30,
+  "version_mask": "1fffe000",
+  "serverurl": ["0.0.0.0:${cfg.stratumPort}"],
+  "mindiff": 512,
+  "startdiff": 1000,
+  "maxdiff": 0,
+  "logdir": "logs"
+}
+EOF
+
+# 5. Build VkHash GUI standalone from Git (skips hardware-cad completely)
+cd "\$HOME/bitaxe-mining-setup/vkhash"
+npm install
+npm run build
+sudo mkdir -p /var/www/vkhash
+sudo cp -r dist/* /var/www/vkhash/
+
+# 6. Start services (see the systemd + nginx tab to enable auto-start on boot)
+bitcoind
+# Wait for bitcoind RPC, then run solo Stratum:
+# ckpool -B -c "\$HOME/.ckpool/ckpool.conf"
+#
+# Open VkHash on your M910q compositor (e.g. Sway / Labwc / Wayfire):
+#   chromium --app=http://127.0.0.1 &
+# Or from any device on your LAN:
+#   http://${hostIp}
+# Point all 6 Bitaxe Gamma 602s at:
+#   Stratum URL: ${hostIp}  Port: ${cfg.stratumPort}
+#   Stratum User: ${addr}.bitaxe-w1
+`;
+}
+
+export function generateNativeServicesBundle(cfg: NodeRpcConfig): string {
+  return `# ------------------------------------------------------------------
+# 1. /etc/systemd/system/bitcoind.service
+#    Enable: sudo systemctl enable --now bitcoind
+# ------------------------------------------------------------------
+[Unit]
+Description=Bitcoin Core Daemon (VkHash M910q)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=forking
+User=YOUR_LINUX_USER
+ExecStart=/usr/local/bin/bitcoind -daemon -conf=/home/YOUR_LINUX_USER/.bitcoin/bitcoin.conf
+ExecStop=/usr/local/bin/bitcoin-cli stop
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=120
+TimeoutStopSec=600
+
+[Install]
+WantedBy=multi-user.target
+
+# ------------------------------------------------------------------
+# 2. /etc/systemd/system/ckpool-solo.service
+#    Enable: sudo systemctl enable --now ckpool-solo
+# ------------------------------------------------------------------
+[Unit]
+Description=CKPool Solo Stratum Server for Bitaxe Fleet
+After=bitcoind.service
+Requires=bitcoind.service
+
+[Service]
+Type=simple
+User=YOUR_LINUX_USER
+WorkingDirectory=/home/YOUR_LINUX_USER/.ckpool
+ExecStart=/usr/local/bin/ckpool -B -c /home/YOUR_LINUX_USER/.ckpool/ckpool.conf
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+# ------------------------------------------------------------------
+# 3. /etc/nginx/sites-available/vkhash
+#    Enable: sudo ln -sf /etc/nginx/sites-available/vkhash /etc/nginx/sites-enabled/vkhash
+#            sudo rm -f /etc/nginx/sites-enabled/default && sudo systemctl reload nginx
+#    Serves VkHash static GUI + proxies local bitcoind RPC with zero CORS errors
+# ------------------------------------------------------------------
+server {
+    listen 80;
+    server_name _;
+
+    root /var/www/vkhash;
+    index index.html;
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Same-origin proxy for local bitcoind JSON-RPC
+    location /rpc {
+        proxy_pass http://127.0.0.1:${cfg.port}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+    }
+}
 `;
 }
 
